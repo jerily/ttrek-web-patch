@@ -1,0 +1,8 @@
+{
+  "format": "ttrek-web-app/1",
+  "package": "ttrek-web-patch",
+  "summary": "Dispatch registered tasks through direct Lambda events and schedules.",
+  "service": "background",
+  "routerMiddleware": [],
+  "routes": []
+}

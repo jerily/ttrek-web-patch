@@ -1,0 +1,41 @@
+package require tcltest
+namespace import ::tcltest::test
+package require ttrek-web-patch
+namespace import ::ttrek::web::patch::*
+set ns ::ttrek::web::patch
+# Echo typed task fields and report the invocation identity.
+proc inspect_event {arguments context} {
+    list M [dict merge $arguments [dict create runner [list S [dict get $context runner]]]]
+}
+set tasks {images.resize inspect_event}
+test dispatch-1 {registered direct task receives typed arguments and runtime context} -body {
+    set event [${ns}::event images.resize {width {N 320}}]
+    ::tjson::json_to_simple [${ns}::dispatch $tasks $event {runner worker}]
+} -result {ok 1 task images.resize result {width 320 runner worker}}
+test dispatch-2 {HTTP and malformed events cannot select a private task} -body {
+    lmap event [list {{"requestContext":{},"source":"ttrek.patch","task":"images.resize"}} \
+        {{"source":"ttrek.patch","task":"unknown"}} {{"source":"ttrek.patch","task":["images.resize"]}} \
+        {{"source":"ttrek.patch","task":"images.resize","arguments":"a"}}] {
+        catch {${ns}::dispatch $tasks $event {}}
+    }
+} -result {1 1 1 1}
+test schedule-1 {a schedule delivers the same event as direct invocation} -body {
+    set event [::tjson::json_to_simple [${ns}::schedule images.resize {rate(5 minutes)}]]
+    list [dict get $event Type] [dict get $event Properties Input]
+} -result [list ScheduleV2 [${ns}::event images.resize]]
+test target-1 {self preserves an invoked alias} -body {
+    ${ns}::self {lambda-runtime-invoked-function-arn arn:aws:lambda:us-east-1:123456789012:function:shop:LIVE}
+} -result arn:aws:lambda:us-east-1:123456789012:function:shop:LIVE
+test capability-1 {safe callers cannot introduce target names, tasks or disallowed modes} -body {
+    set grants {resize {target shop:LIVE task images.resize modes Event}}
+    list [catch {${ns}::command $grants invoke admin}] [catch {${ns}::command $grants schedule resize}] \
+        [catch {${ns}::command $grants invoke resize RequestResponse}]
+} -result {1 1 1}
+test metadata-1 {the package is a background service with an empty HTTP route list} -body {
+    package require ttrek-web-patch::manifest
+    set manifest [::ttrek::web::core::manifest ttrek-web-patch]
+    list [dict get $manifest service] [dict get $manifest routes] [dict exists $manifest mount]
+} -result {background {} 0}
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+exit [expr {$failed != 0}]
