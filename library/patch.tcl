@@ -1,6 +1,6 @@
 package require Tcl 9.1
 package require tjson 1.0.30
-namespace eval ::ttrek::web::patch {}
+namespace eval ::ttrek::web::patch {variable root [file dirname [file dirname [file normalize [info script]]]]}
 
 # Validate the task identifier used in direct and scheduled events.
 proc ::ttrek::web::patch::task_name {task} {
@@ -58,12 +58,23 @@ proc ::ttrek::web::patch::invoke {target task {mode Event} {arguments {}} {optio
     return [dict get $fields result]
 }
 
+# Accept only the two literal values supported by the backend setting.
+proc ::ttrek::web::patch::aws_enabled {value} {
+    if {$value ni {true false}} {error "Expected true or false for -aws-enabled"}
+    return $value
+}
+
+# Detect the Lambda runtime independently of the configured backend.
+proc ::ttrek::web::patch::lambda_runtime {context} {
+    expr {[dict exists $context lambda-runtime-invoked-function-arn] ||
+        [dict getdef [array get ::env AWS_LAMBDA_RUNTIME_API] AWS_LAMBDA_RUNTIME_API {}] ne {}}
+}
+
 # Dispatch a registered task on this host, preserving the caller's invocation mode.
-proc ::ttrek::web::patch::invoke_self {tasks task {mode Event} {arguments {}} {context {}} {options {}}} {
+proc ::ttrek::web::patch::invoke_self {tasks task {mode Event} {arguments {}} {context {}} {options {}} {awsEnabled false}} {
     if {![dict exists $tasks $task]} {error "Unknown patch task"}
     if {$mode ni {Event RequestResponse}} {error "Expected Event or RequestResponse"}
-    if {[dict exists $context lambda-runtime-invoked-function-arn] ||
-        ([info exists ::env(AWS_LAMBDA_RUNTIME_API)] && $::env(AWS_LAMBDA_RUNTIME_API) ne {})} {
+    if {[aws_enabled $awsEnabled] && [lambda_runtime $context]} {
         return [invoke [self $context] $task $mode $arguments $options]
     }
     set payload [event $task $arguments]
@@ -88,10 +99,17 @@ proc ::ttrek::web::patch::command {aliases operation alias {mode Event} {argumen
     if {$operation ne "invoke" || ![dict exists $aliases $alias]} {error "Patch task unavailable"}
     set spec [dict get $aliases $alias]
     if {$mode ni [dict get $spec modes]} {error "Patch invocation mode unavailable"}
-    if {[dict getdef $spec target self] eq "self"} {
+    if {[dict exists $spec arguments] && $arguments ne [dict get $spec arguments]} {error "Patch arguments unavailable"}
+    if {[dict exists $spec queue]} {
+        if {$mode ne "Event"} {error "Queued tasks require Event"}
+        return [[dict get $spec queue] invoke [dict get $spec task] $arguments [dict getdef $spec context {}] [dict getdef $spec options {}] [dict getdef $spec target self]]
+    }
+    set awsEnabled [aws_enabled [dict getdef $spec aws_enabled false]]
+    if {!$awsEnabled || [dict getdef $spec target self] eq "self"} {
         return [invoke_self [dict get $spec tasks] [dict get $spec task] $mode $arguments \
-            [dict getdef $spec context {}] [dict getdef $spec options {}]]
+            [dict getdef $spec context {}] [dict getdef $spec options {}] $awsEnabled]
     }
     invoke [dict get $spec target] [dict get $spec task] $mode $arguments [dict getdef $spec options {}]
 }
+source [file join $::ttrek::web::patch::root library queue.tcl]
 package provide ttrek-web-patch 0.1.1

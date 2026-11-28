@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "tables": [{
+    "name": "web_patch_jobs",
+    "columns": {
+      "scope": {"type": "varchar", "length": 128, "not_null": true},
+      "id": {"type": "varchar", "length": 27, "not_null": true},
+      "body": {"type": "text", "not_null": true},
+      "available": {"type": "bigint", "not_null": true},
+      "receipt": {"type": "varchar", "length": 27, "not_null": true}
+    },
+    "primary_key": ["scope", "id"],
+    "indexes": [{"name": "web_patch_available", "columns": ["scope", "available", "id"]}]
+  }]
+}
