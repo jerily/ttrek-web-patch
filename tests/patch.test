@@ -41,7 +41,7 @@ test runtime-invoke {the runtime uses its qualified alias without running the lo
     rename ${ns}::invoke ${ns}::aws_invoke
     interp alias {} ${ns}::invoke {} list
 } -body {
-    ${ns}::invoke_self {resize record_task} resize Event {} {lambda-runtime-invoked-function-arn shop:LIVE}
+    ${ns}::invoke_self {resize record_task} resize Event {} {lambda-runtime-invoked-function-arn shop:LIVE} {} true
 } -cleanup {rename ${ns}::invoke {}; rename ${ns}::aws_invoke ${ns}::invoke} -result {shop:LIVE resize Event {} {}}
 
 test schedule-1 {a schedule delivers the same event as direct invocation} -body {
@@ -61,6 +61,28 @@ test metadata-1 {the package is a background service with an empty HTTP route li
     set manifest [::ttrek::web::core::manifest ttrek-web-patch]
     list [dict get $manifest service] [dict get $manifest routes] [dict exists $manifest mount]
 } -result {background {} 0}
+test backend-choice {explicit policy overrides the environment for local and deployed handlers} -setup {
+    set saved [array get ::env ENV]
+    set ctx {lambda-runtime-invoked-function-arn shop:LIVE}
+    rename ${ns}::invoke ${ns}::aws_invoke
+    interp alias {} ${ns}::invoke {} list
+} -body {
+    set ::env(ENV) LOCAL
+    set on [${ns}::invoke_self {demo record_task} demo Event {} $ctx {} true]
+    set ::env(ENV) PROD
+    set off [${ns}::invoke_self {demo record_task} demo RequestResponse {value {S offline}} $ctx {} false]
+    foreach invalid {0 1 auto LOCAL yes no {}} {
+        if {![catch {${ns}::aws_enabled $invalid}]} {error "Accepted invalid value"}
+    }
+    if {[${ns}::invoke_self {demo record_task} demo RequestResponse {value {S offline}} $ctx] ne $off} {error "Unexpected AWS invocation"}
+    list $on $off [catch {${ns}::aws_enabled maybe}]
+} -cleanup {
+    rename ${ns}::invoke {}
+    rename ${ns}::aws_invoke ${ns}::invoke
+    unset -nocomplain ::env(ENV)
+    array set ::env $saved
+} -result {{shop:LIVE demo Event {} {}} {S offline} 1}
+
 set failed $::tcltest::numTests(Failed)
 ::tcltest::cleanupTests
 exit [expr {$failed != 0}]
