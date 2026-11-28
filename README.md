@@ -6,6 +6,8 @@ The namespace is `::ttrek::web::patch`. Use `invoke $target $task Event` to wake
 
 Use `schedule $task {rate(5 minutes)}` to generate a JSON SAM ScheduleV2 event. Deploy it under the target function's Events. Cron and one-time at expressions accept an optional IANA time zone and typed argument fields. Deploy-time configuration controls target aliases and permissions.
 
-Use durable job IDs and idempotent handlers for retried events. The example shop enqueues image work, wakes a private patch task, and deploys a periodic catch-up schedule.
+Use durable job IDs and idempotent handlers for retried events. The example shop enqueues image work, wakes its local task and retries outstanding work on the web host timer.
 
-A trusted standalone host can expose `patch invoke <alias> ?Event|RequestResponse? ?typedArguments?` to an authenticated writable handler. Bind `::ttrek::web::patch::command` to an alias dictionary. Each server-owned alias declares its target, task, permitted modes and optional client options. The standalone shop's upload callback invokes its configured worker directly from trusted code.
+Use `invoke_self $tasks $task ?mode? ?typedArguments? ?runtimeContext? ?clientOptions?` for a registered task on the current host. The Lambda runtime API environment or invoked-function ARN selects Lambda Invoke. On a standalone host, `Event` queues the callback on the Tcl event loop and `RequestResponse` runs it immediately and returns its typed result. Local events require a running event loop. Keep callback resources alive until the event runs and use durable storage for work that must survive a process restart.
+
+A trusted standalone host can expose `patch invoke <alias> ?Event|RequestResponse? ?typedArguments?` to an authenticated writable handler. Bind `::ttrek::web::patch::command` to an alias dictionary. Each server-owned alias declares its target, task, permitted modes and optional client options. A self-targeted grant supplies the trusted task dictionary and optional runtime context. The shop's upload callback invokes its registered worker from trusted code.

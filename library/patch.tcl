@@ -58,6 +58,23 @@ proc ::ttrek::web::patch::invoke {target task {mode Event} {arguments {}} {optio
     return [dict get $fields result]
 }
 
+# Dispatch a registered task on this host, preserving the caller's invocation mode.
+proc ::ttrek::web::patch::invoke_self {tasks task {mode Event} {arguments {}} {context {}} {options {}}} {
+    if {![dict exists $tasks $task]} {error "Unknown patch task"}
+    if {$mode ni {Event RequestResponse}} {error "Expected Event or RequestResponse"}
+    if {[dict exists $context lambda-runtime-invoked-function-arn] ||
+        ([info exists ::env(AWS_LAMBDA_RUNTIME_API)] && $::env(AWS_LAMBDA_RUNTIME_API) ne {})} {
+        return [invoke [self $context] $task $mode $arguments $options]
+    }
+    set payload [event $task $arguments]
+    if {$mode eq "Event"} {
+        after 0 [list ::ttrek::web::patch::dispatch $tasks $payload $context]
+        return
+    }
+    lassign [::tjson::json_to_typed [dispatch $tasks $payload $context]] type fields
+    return [dict get $fields result]
+}
+
 # Emit a SAM ScheduleV2 event for a rate, cron or one-time task.
 proc ::ttrek::web::patch::schedule {task expression {timezone UTC} {arguments {}}} {
     if {![regexp {^(rate|cron|at)\([A-Za-z0-9 *?/,#LW:+.-]+\)$} $expression] ||
@@ -71,6 +88,10 @@ proc ::ttrek::web::patch::command {aliases operation alias {mode Event} {argumen
     if {$operation ne "invoke" || ![dict exists $aliases $alias]} {error "Patch task unavailable"}
     set spec [dict get $aliases $alias]
     if {$mode ni [dict get $spec modes]} {error "Patch invocation mode unavailable"}
+    if {[dict getdef $spec target self] eq "self"} {
+        return [invoke_self [dict get $spec tasks] [dict get $spec task] $mode $arguments \
+            [dict getdef $spec context {}] [dict getdef $spec options {}]]
+    }
     invoke [dict get $spec target] [dict get $spec task] $mode $arguments [dict getdef $spec options {}]
 }
-package provide ttrek-web-patch 0.1.0
+package provide ttrek-web-patch 0.1.1
