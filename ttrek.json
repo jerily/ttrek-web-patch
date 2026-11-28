@@ -1,6 +1,6 @@
 {
   "name": "ttrek-web-patch",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "UNLICENSED",
   "url": "https://github.com/jerily/ttrek-web-patch",
   "description": "Private direct and scheduled Lambda tasks for Tcl web applications.",

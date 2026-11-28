@@ -19,6 +19,31 @@ test dispatch-2 {HTTP and malformed events cannot select a private task} -body {
         catch {${ns}::dispatch $tasks $event {}}
     }
 } -result {1 1 1 1}
+# Record completion so event-loop dispatch can be distinguished from an inline call.
+proc record_task {arguments context} {
+    set ::completed [dict get $arguments value]
+    return $::completed
+}
+
+test local-invoke {self events defer work and synchronous calls return typed results} -setup {
+    set saved [array get ::env AWS_LAMBDA_RUNTIME_API]
+    unset -nocomplain ::env(AWS_LAMBDA_RUNTIME_API) ::completed
+} -body {
+    set tasks {demo record_task}
+    set sync [${ns}::invoke_self $tasks demo RequestResponse {value {S first}}]
+    set result [${ns}::invoke_self $tasks demo Event {value {S second}}]
+    set before $::completed
+    update
+    list $sync $result $before $::completed [catch {${ns}::invoke_self $tasks unknown}]
+} -cleanup {array set ::env $saved; unset -nocomplain ::completed} -result {{S first} {} {S first} {S second} 1}
+
+test runtime-invoke {the runtime uses its qualified alias without running the local handler} -setup {
+    rename ${ns}::invoke ${ns}::aws_invoke
+    interp alias {} ${ns}::invoke {} list
+} -body {
+    ${ns}::invoke_self {resize record_task} resize Event {} {lambda-runtime-invoked-function-arn shop:LIVE}
+} -cleanup {rename ${ns}::invoke {}; rename ${ns}::aws_invoke ${ns}::invoke} -result {shop:LIVE resize Event {} {}}
+
 test schedule-1 {a schedule delivers the same event as direct invocation} -body {
     set event [::tjson::json_to_simple [${ns}::schedule images.resize {rate(5 minutes)}]]
     list [dict get $event Type] [dict get $event Properties Input]
