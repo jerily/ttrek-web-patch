@@ -80,6 +80,7 @@ oo::class create ::ttrek::web::patch::Queue {
         } elseif {$timer eq {} && !$running} {
             set timer [after 0 [list [self] wake]]
         }
+        return
     }
 
     # Release the event-loop handle before draining the queue.
