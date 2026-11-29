@@ -28,8 +28,17 @@ proc ::ttrek::web::patch::dispatch {tasks json context} {
     if {![dict exists $tasks $task]} {error "Unknown patch task"}
     lassign [dict getdef $fields arguments {M {}}] type arguments
     if {$type ne "M"} {error "Expected an arguments object"}
-    set result [{*}[dict get $tasks $task] $arguments $context]
-    ::tjson::typed_to_json [list M [dict create ok {BOOL 1} task [list S $task] result $result]]
+    set details "task=$task arg_count=[dict size $arguments] event_bytes=[string length [encoding convertto utf-8 $json]]"
+    puts stderr "Patch task start $details"
+    set status failed
+    try {
+        set result [{*}[dict get $tasks $task] $arguments $context]
+        set response [::tjson::typed_to_json [list M [dict create ok {BOOL 1} task [list S $task] result $result]]]
+        set status ok
+        return $response
+    } finally {
+        puts stderr "Patch task end $details status=$status"
+    }
 }
 
 # Choose the invoked function or its alias for a self invocation.
