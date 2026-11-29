@@ -56,6 +56,16 @@ test capability-1 {safe callers cannot introduce target names, tasks or disallow
     list [catch {${ns}::command $grants invoke admin}] [catch {${ns}::command $grants schedule resize}] \
         [catch {${ns}::command $grants invoke resize RequestResponse}]
 } -result {1 1 1}
+test registered-command {loading Patch registers one request-scoped alias with exact grants} -body {
+    set fields [dict create value [list S {literal $text [brackets]; more}]]
+    set grant [dict create task demo modes RequestResponse arguments $fields tasks {demo record_task}]
+    set aliases [dict create resize $grant]
+    set cmd [dict get [::ttrek::web::adapters::registered_command ttrek-web-patch $aliases] patch]
+    set ok [${ns}::with_grants $aliases [list patch invoke resize RequestResponse $fields]]
+    list [namespace tail [lindex $cmd 0]] $ok [catch {${ns}::with_grants {} [list patch invoke resize RequestResponse $fields]}] \
+        [catch {${ns}::with_grants $aliases {patch invoke resize Event}}] [catch {${ns}::with_grants $aliases {patch invoke resize RequestResponse}}]
+} -result {safe_interp_patch {S {literal $text [brackets]; more}} 1 1 1}
+
 test metadata-1 {the package is a background service with an empty HTTP route list} -body {
     package require ttrek-web-patch::manifest
     set manifest [::ttrek::web::core::manifest ttrek-web-patch]

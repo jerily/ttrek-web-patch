@@ -103,22 +103,22 @@ proc ::ttrek::web::patch::schedule {task expression {timezone UTC} {arguments {}
         FlexibleTimeWindow {M {Mode {S OFF}}} Input [list S [event $task $arguments]]]
     ::tjson::typed_to_json [list M [dict create Type {S ScheduleV2} Properties [list M $properties]]]
 }
-# Invoke only a task and mode explicitly granted to this safe handler.
-proc ::ttrek::web::patch::command {aliases operation alias {mode Event} {arguments {}}} {
-    if {$operation ne "invoke" || ![dict exists $aliases $alias]} {error "Patch task unavailable"}
-    set spec [dict get $aliases $alias]
-    if {$mode ni [dict get $spec modes]} {error "Patch invocation mode unavailable"}
-    if {[dict exists $spec arguments] && $arguments ne [dict get $spec arguments]} {error "Patch arguments unavailable"}
-    if {[dict exists $spec queue]} {
-        if {$mode ne "Event"} {error "Queued tasks require Event"}
-        return [[dict get $spec queue] invoke [dict get $spec task] $arguments [dict getdef $spec context {}] [dict getdef $spec options {}] [dict getdef $spec target self]]
-    }
-    set awsEnabled [aws_enabled [dict getdef $spec aws_enabled false]]
-    if {!$awsEnabled || [dict getdef $spec target self] eq "self"} {
-        return [invoke_self [dict get $spec tasks] [dict get $spec task] $mode $arguments \
-            [dict getdef $spec context {}] [dict getdef $spec options {}] $awsEnabled]
-    }
-    invoke [dict get $spec target] [dict get $spec task] $mode $arguments [dict getdef $spec options {}]
+# Execute one application command with only the grants for this callback.
+proc ::ttrek::web::patch::with_grants {grants command} {
+    set bindings [::ttrek::web::adapters::registered_command ttrek-web-patch $grants]
+    if {![dict exists $bindings [lindex $command 0]]} {error "Expected a registered patch command"}
+    set child [interp create -safe]
+    try {
+        ::ttrek::web::adapters::install_aliases $child $bindings
+        interp eval $child [list {*}$command]
+    } finally {interp delete $child}
 }
+
+# Retain the original launcher entry point for existing applications.
+proc ::ttrek::web::patch::command {aliases args} {
+    tailcall safe_interp_patch $aliases {*}$args
+}
+
+package require ttrek-web-patch::handler 1.0
 source [file join $::ttrek::web::patch::root library queue.tcl]
-package provide ttrek-web-patch 0.1.1
+package provide ttrek-web-patch 0.1.2

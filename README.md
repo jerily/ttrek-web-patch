@@ -10,7 +10,12 @@ Use durable job IDs and idempotent handlers for retried events. The example shop
 
 Use `invoke_self $tasks $task ?mode? ?typedArguments? ?runtimeContext? ?clientOptions?` for a registered task on the current host. When the final `awsEnabled` argument is explicitly `true`, the Lambda runtime API environment or invoked-function ARN selects Lambda Invoke. On a standalone host, `Event` queues the callback on the Tcl event loop and `RequestResponse` runs it immediately and returns its typed result. Local events require a running event loop. Keep callback resources alive until the event runs and use durable storage for work that must survive a process restart.
 
-A trusted standalone host can expose `patch invoke <alias> ?Event|RequestResponse? ?typedArguments?` to an authenticated writable handler. Bind `::ttrek::web::patch::command` to an alias dictionary. Each server-owned alias declares its target, task, permitted modes and optional client options. A self-targeted grant supplies the trusted task dictionary and optional runtime context. The shop's upload callback invokes its registered worker from trusted code.
+A trusted standalone host can expose `patch invoke <alias> ?Event|RequestResponse? ?typedArguments?` to an authenticated writable handler. Loading Patch registers its manifest-declared `patch` command with adapters. The host supplies the current route’s grants. Each grant fixes the task, permitted modes and optional exact typed arguments. For a trusted callback, run a single command with its own grants:
+
+```tcl
+set grant [dict create task images.resize queue $queue modes Event arguments $arguments]
+::ttrek::web::patch::with_grants [dict create images.resize $grant] [list patch invoke images.resize Event $arguments]
+```
 
 For durable Event delivery, create a queue with `::ttrek::web::patch::Queue new -connection $db -scope $scope -queue-url $url -initialize $initialize`. Register a worker with `$queue register images.resize $handler files`. The optional final field splits a list into independently retried jobs. Give the safe command a grant containing `queue $queue task images.resize modes Event`. Set the grant's `arguments` to restrict invocation to the exact authorized payload.
 

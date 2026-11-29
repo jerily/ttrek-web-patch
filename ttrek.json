@@ -1,10 +1,10 @@
 {
   "name": "ttrek-web-patch",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "UNLICENSED",
   "url": "https://github.com/jerily/ttrek-web-patch",
   "description": "Private direct and scheduled Lambda tasks for Tcl web applications.",
-  "dependencies": {"tcl": "^9.1.0", "ttrek-web-core": "^0.2.2", "tjson": "^1.0.30", "pure-tcl-aws-sqs": "^1.0.0", "tpersist": "^0.1.13", "ksuid-tcl": "^1.0.5", "pure-tcl-aws-lambda": "^1.0.0"},
+  "dependencies": {"tcl": "^9.1.0", "ttrek-web-core": "^0.2.6", "ttrek-web-adapters": "^0.1.10", "tjson": "^1.0.30", "pure-tcl-aws-sqs": "^1.0.0", "tpersist": "^0.1.13", "ksuid-tcl": "^1.0.5", "pure-tcl-aws-lambda": "^1.0.0"},
   "build": {"default": [
     {"cmd": "cd", "dirname": "$SOURCE_DIR"},
     {"cmd": "make_install", "options": [{"name": "PREFIX", "value": "$INSTALL_DIR"}]}
