@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {"key": "patch_arguments_unavailable", "translations": {"en": "Patch arguments unavailable"}},
+    {"key": "patch_invocation_mode_unavailable", "translations": {"en": "Patch invocation mode unavailable"}},
+    {"key": "patch_task_unavailable", "translations": {"en": "Patch task unavailable"}},
+    {"key": "queued_tasks_require_event", "translations": {"en": "Queued tasks require Event"}}
+  ]
+}

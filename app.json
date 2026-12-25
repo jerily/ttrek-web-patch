@@ -1,0 +1,13 @@
+{
+  "format": "ttrek-web-app/1",
+  "package": "ttrek-web-patch",
+  "summary": "Dispatch registered tasks through direct Lambda events and schedules.",
+  "safeInterp": {
+    "command": "patch",
+    "target": "::ttrek::web::patch::safe_interp_patch"
+  },
+  "requires": ["ttrek-web-user"],
+  "service": "background",
+  "routerMiddleware": [],
+  "routes": []
+}

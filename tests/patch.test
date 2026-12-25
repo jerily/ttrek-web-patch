@@ -1,0 +1,98 @@
+package require tcltest
+namespace import ::tcltest::test
+package require ttrek-web-patch
+namespace import ::ttrek::web::patch::*
+set ns ::ttrek::web::patch
+# Echo typed task fields and report the invocation identity.
+proc inspect_event {arguments context} {
+    list M [dict merge $arguments [dict create runner [list S [dict get $context runner]]]]
+}
+set tasks {images.resize inspect_event}
+test dispatch-1 {registered direct task receives typed arguments and runtime context} -body {
+    set event [${ns}::event images.resize {width {N 320}}]
+    ::tjson::json_to_simple [${ns}::dispatch $tasks $event {runner worker}]
+} -result {ok 1 task images.resize result {width 320 runner worker}}
+test dispatch-2 {HTTP and malformed events cannot select a private task} -body {
+    lmap event [list {{"requestContext":{},"source":"ttrek.patch","task":"images.resize"}} \
+        {{"source":"ttrek.patch","task":"unknown"}} {{"source":"ttrek.patch","task":["images.resize"]}} \
+        {{"source":"ttrek.patch","task":"images.resize","arguments":"a"}}] {
+        catch {${ns}::dispatch $tasks $event {}}
+    }
+} -result {1 1 1 1}
+# Record completion so event-loop dispatch can be distinguished from an inline call.
+proc record_task {arguments context} {
+    set ::completed [dict get $arguments value]
+    return $::completed
+}
+
+test local-invoke {self events defer work and synchronous calls return typed results} -setup {
+    set saved [array get ::env AWS_LAMBDA_RUNTIME_API]
+    unset -nocomplain ::env(AWS_LAMBDA_RUNTIME_API) ::completed
+} -body {
+    set tasks {demo record_task}
+    set sync [${ns}::invoke_self $tasks demo RequestResponse {value {S first}}]
+    set result [${ns}::invoke_self $tasks demo Event {value {S second}}]
+    set before $::completed
+    update
+    list $sync $result $before $::completed [catch {${ns}::invoke_self $tasks unknown}]
+} -cleanup {array set ::env $saved; unset -nocomplain ::completed} -result {{S first} {} {S first} {S second} 1}
+
+test runtime-invoke {the runtime uses its qualified alias without running the local handler} -setup {
+    rename ${ns}::invoke ${ns}::aws_invoke
+    interp alias {} ${ns}::invoke {} list
+} -body {
+    ${ns}::invoke_self {resize record_task} resize Event {} {lambda-runtime-invoked-function-arn shop:LIVE} {} true
+} -cleanup {rename ${ns}::invoke {}; rename ${ns}::aws_invoke ${ns}::invoke} -result {shop:LIVE resize Event {} {}}
+
+test schedule-1 {a schedule delivers the same event as direct invocation} -body {
+    set event [::tjson::json_to_simple [${ns}::schedule images.resize {rate(5 minutes)}]]
+    list [dict get $event Type] [dict get $event Properties Input]
+} -result [list ScheduleV2 [${ns}::event images.resize]]
+test target-1 {self preserves an invoked alias} -body {
+    ${ns}::self {lambda-runtime-invoked-function-arn arn:aws:lambda:us-east-1:123456789012:function:shop:LIVE}
+} -result arn:aws:lambda:us-east-1:123456789012:function:shop:LIVE
+test capability-1 {safe callers cannot introduce target names, tasks or disallowed modes} -body {
+    set grants {resize {target shop:LIVE task images.resize modes Event}}
+    list [catch {${ns}::command $grants invoke admin}] [catch {${ns}::command $grants schedule resize}] \
+        [catch {${ns}::command $grants invoke resize RequestResponse}]
+} -result {1 1 1}
+test registered-command {loading Patch registers one request-scoped alias with exact grants} -body {
+    set fields [dict create value [list S {literal $text [brackets]; more}]]
+    set grant [dict create task demo modes RequestResponse arguments $fields tasks {demo record_task}]
+    set aliases [dict create resize $grant]
+    set cmd [dict get [::ttrek::web::adapters::registered_command ttrek-web-patch $aliases] patch]
+    set ok [${ns}::with_grants $aliases [list patch invoke resize RequestResponse $fields]]
+    list [namespace tail [lindex $cmd 0]] $ok [catch {${ns}::with_grants {} [list patch invoke resize RequestResponse $fields]}] \
+        [catch {${ns}::with_grants $aliases {patch invoke resize Event}}] [catch {${ns}::with_grants $aliases {patch invoke resize RequestResponse}}]
+} -result {safe_interp_patch {S {literal $text [brackets]; more}} 1 1 1}
+
+test metadata-1 {the package is a background service with an empty HTTP route list} -body {
+    package require ttrek-web-patch::manifest
+    set manifest [::ttrek::web::core::manifest ttrek-web-patch]
+    list [dict get $manifest service] [dict get $manifest routes] [dict exists $manifest mount]
+} -result {background {} 0}
+test backend-choice {explicit policy overrides the environment for local and deployed handlers} -setup {
+    set saved [array get ::env ENV]
+    set ctx {lambda-runtime-invoked-function-arn shop:LIVE}
+    rename ${ns}::invoke ${ns}::aws_invoke
+    interp alias {} ${ns}::invoke {} list
+} -body {
+    set ::env(ENV) LOCAL
+    set on [${ns}::invoke_self {demo record_task} demo Event {} $ctx {} true]
+    set ::env(ENV) PROD
+    set off [${ns}::invoke_self {demo record_task} demo RequestResponse {value {S offline}} $ctx {} false]
+    foreach invalid {0 1 auto LOCAL yes no {}} {
+        if {![catch {${ns}::aws_enabled $invalid}]} {error "Accepted invalid value"}
+    }
+    if {[${ns}::invoke_self {demo record_task} demo RequestResponse {value {S offline}} $ctx] ne $off} {error "Unexpected AWS invocation"}
+    list $on $off [catch {${ns}::aws_enabled maybe}]
+} -cleanup {
+    rename ${ns}::invoke {}
+    rename ${ns}::aws_invoke ${ns}::invoke
+    unset -nocomplain ::env(ENV)
+    array set ::env $saved
+} -result {{shop:LIVE demo Event {} {}} {S offline} 1}
+
+set failed $::tcltest::numTests(Failed)
+::tcltest::cleanupTests
+exit [expr {$failed != 0}]
